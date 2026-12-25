@@ -47,3 +47,7 @@ Yalnızca derlemek için `./build.sh`, test kancalarıyla derlemek için `./buil
 - Müzik bilgisi Apple'ın belgelenmemiş MediaRemote çatısından gelir. Bir macOS güncellemesi bu kısmı bozabilir.
 - Ada, çentiğin hemen yanındaki menü çubuğu öğelerinin üstüne gelebilir.
 - Uygulama Apple tarafından onaylanmış bir sertifikayla imzalı değildir, bu yüzden kaynak koddan derlenmelidir.
+
+## Lisans
+
+[MIT](LICENSE)
