@@ -51,6 +51,7 @@ final class Island: ObservableObject {
 
     func open() {
         tray.prune()
+        music.holdsSelection = true
         page = tray.items.isEmpty ? .music : .tray
         swelling = false
         expanded = true
@@ -74,6 +75,7 @@ final class Island: ObservableObject {
         swelling = false
         dropping = false
         expanded = false
+        music.holdsSelection = false
     }
 
     func show(_ notice: Notice, for seconds: TimeInterval = 3) {

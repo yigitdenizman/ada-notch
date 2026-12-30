@@ -290,7 +290,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             print("[\(command)] expanded=\(island.expanded) size=\(island.size) clickThrough=\(panel.ignoresMouseEvents) polling=\(poll != nil)",
                   "notice=\(String(describing: island.notice)) timer=\(island.countdown.remaining(at: Date())) paused=\(island.countdown.isPaused)",
-                  "page=\(island.visiblePage) dropping=\(island.dropping) tray=\(island.tray.items.map(\.url.lastPathComponent)) art=\(island.music.artwork != nil) track=\(island.music.track?.title ?? "-") playing=\(island.music.isPlaying) level=\(panel.level.rawValue) frame=\(panel.frame) realMoves=\(realMoves)")
+                  "page=\(island.visiblePage) dropping=\(island.dropping) tray=\(island.tray.items.map(\.url.lastPathComponent)) shown=\(island.music.shownID ?? "-") sources=\(island.music.sources.map { "\($0.id):\($0.isPlaying ? "playing" : "paused")" }) steps=\(island.music.previousStep)/\(island.music.nextStep) at=\(Int(island.music.progress(at: Date()) * (island.music.track?.duration ?? 0))) track=\(island.music.track?.title ?? "-") playing=\(island.music.isPlaying) level=\(panel.level.rawValue) frame=\(panel.frame) realMoves=\(realMoves)")
             fflush(stdout)
         }
     }
@@ -303,7 +303,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         island.battery.start()
         if let kind = ProcessInfo.processInfo.environment["ADA_BACKDROP"] { showBackdrop(kind) }
-        if state.contains("music") { island.music.fake(playing: !state.contains("paused"), artwork: art) }
+        if state.contains("music") {
+            island.music.fake("a", title: "Gece Vapuru ile Uzun Bir Yolculuk", artist: "Deneme Grubu", name: "YouTube Music",
+                              playing: !state.contains("paused"), artwork: art)
+        }
+        if state.contains("two") {
+            let video = NSImage(size: NSSize(width: 200, height: 200), flipped: false) { rect in
+                NSGradient(colors: [.systemGreen, .systemTeal])!.draw(in: rect, angle: 30)
+                return true
+            }
+            island.music.fake("b", title: "Çentik nasıl yapılır?", artist: "Deneme Kanalı", name: "Google Chrome",
+                              playing: !state.contains("idlevideo"), artwork: video)
+        }
         if state.contains("timer") { island.countdown.start(minutes: 25) }
         if state.contains("charging") { island.show(.charging, for: 60) }
         if state.contains("tray") { island.tray.add([URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app")]) }

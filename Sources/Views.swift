@@ -72,15 +72,12 @@ struct IslandView: View {
             }
             .frame(maxWidth: .infinity, alignment: .top)
 
-            // Kapak tek bir görünüm: ada açılırken küçük yerinden büyüyerek kayar.
+            // Her kaynağın kapağı tek bir görünüm: ada açılırken büyür, kaynak değişince yer değiştirir.
             if showsArtwork {
-                let side: CGFloat = island.expanded ? 44 : 20
-                Artwork(image: island.music.artwork, side: side, corner: island.expanded ? 10 : 5.5)
-                    .scaleEffect(island.expanded && !island.music.isPlaying ? 0.9 : 1)
-                    .animation(.spring(duration: 0.35, bounce: 0.35), value: island.music.isPlaying)
-                    .offset(x: island.expanded ? 16 : (size.width - island.notch.width) / 4 - side / 2 + 1,
-                            y: island.expanded ? island.notch.height + 4 : (size.height - side) / 2)
-                    .transition(.melt)
+                ForEach(island.music.sources) { source in
+                    SourceArtwork(source: source, place: place(of: source, in: size)) { island.music.selectNext() }
+                }
+                .transition(.melt)
             }
         }
         .frame(width: size.width, height: size.height, alignment: .top)
@@ -97,6 +94,7 @@ struct IslandView: View {
             }
         }
         .animation(motion, value: size)
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.45, bounce: 0.28), value: island.music.shownID)
         .animation(.smooth(duration: 0.3), value: island.visiblePage)
         .animation(.smooth(duration: 0.25), value: island.dropping)
         .animation(.smooth(duration: 0.3), value: island.notice)
@@ -109,6 +107,20 @@ struct IslandView: View {
     private var motion: Animation {
         if reduceMotion { return .easeOut(duration: 0.15) }
         return island.expanded || island.swelling ? .spring(duration: 0.46, bounce: 0.3) : .spring(duration: 0.38, bounce: 0.12)
+    }
+
+    /// Gösterilen kaynağın kapağı büyük durur; diğerleri onun köşesine küçük küçük dizilir.
+    private func place(of source: MusicController.Source, in size: CGSize) -> SourceArtwork.Place {
+        let music = island.music, shown = source.id == music.shownID
+        guard island.expanded else {
+            let side: CGFloat = 20
+            return .init(origin: CGPoint(x: (size.width - island.notch.width) / 4 - side / 2 + 1, y: (size.height - side) / 2),
+                         side: side, corner: 5.5, visible: shown, badge: false)
+        }
+        let top = island.notch.height + 4
+        if shown { return .init(origin: CGPoint(x: 16, y: top), side: 44, corner: 10, visible: true, badge: false) }
+        let depth = CGFloat(music.sources.filter { $0.id != music.shownID }.firstIndex { $0.id == source.id } ?? 0)
+        return .init(origin: CGPoint(x: 45 + depth * 3, y: top + 29 - depth * 3), side: 20, corner: 6, visible: depth < 3, badge: true, depth: depth)
     }
 
     private var showsArtwork: Bool {
@@ -322,6 +334,14 @@ private struct ExpandedView: View {
 private struct MusicPage: View {
     @ObservedObject var music: MusicController
 
+    private var trackID: String { (music.shownID ?? "") + (music.track?.title ?? "") }
+
+    /// Birden fazla kaynak varken hangisinin gösterildiği belli olsun.
+    private var subtitle: String {
+        guard let shown = music.shown else { return "" }
+        return music.sources.count > 1 ? [shown.track.artist, shown.name].filter { !$0.isEmpty }.joined(separator: " · ") : shown.track.artist
+    }
+
     var body: some View {
         HStack(spacing: 10) {
             Color.clear.frame(width: 44, height: 44)   // kapağın yeri
@@ -329,11 +349,11 @@ private struct MusicPage: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(music.track?.title ?? "")
                         .font(.system(size: 12.5, weight: .semibold)).foregroundStyle(.white)
-                    Text(music.track?.artist ?? "")
+                    Text(subtitle)
                         .font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.7))
                 }
                 .lineLimit(1)
-                .id(music.track?.title)
+                .id(trackID)
                 .transition(.blurReplace)
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     ProgressLine(value: music.progress(at: context.date), color: music.tint)
@@ -341,15 +361,67 @@ private struct MusicPage: View {
                 .padding(.top, 4)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .animation(.smooth(duration: 0.35), value: music.track?.title)
+            .animation(.smooth(duration: 0.35), value: trackID)
             HStack(spacing: 0) {
-                IconButton(icon: "backward.fill", label: "Önceki", size: 11, action: music.previous)
+                StepButton(step: music.previousStep, track: ("backward.fill", "Önceki"),
+                           seconds: ("gobackward.10", "10 saniye geri"), action: music.previous)
                 IconButton(icon: music.isPlaying ? "pause.fill" : "play.fill",
                            label: music.isPlaying ? "Duraklat" : "Çal", size: 16, action: music.togglePlay)
-                IconButton(icon: "forward.fill", label: "Sonraki", size: 11, action: music.next)
+                StepButton(step: music.nextStep, track: ("forward.fill", "Sonraki"),
+                           seconds: ("goforward.10", "10 saniye ileri"), action: music.next)
             }
             .padding(.trailing, -6)
         }
+    }
+}
+
+/// Parça değiştirir; kaynak bunu desteklemiyorsa 10 saniye atlar.
+private struct StepButton: View {
+    var step: MusicController.Step
+    var track: (icon: String, label: String)
+    var seconds: (icon: String, label: String)
+    var action: () -> Void
+
+    var body: some View {
+        let kind = step == .seconds ? seconds : track
+        IconButton(icon: kind.icon, label: kind.label, size: step == .seconds ? 14 : 11, box: 25, action: action)
+            .disabled(step == .unavailable)
+            .opacity(step == .unavailable ? 0.3 : 1)
+    }
+}
+
+/// Bir kaynağın kapağı. Birden fazla kaynak varken tıklanınca sıradakine geçilir.
+private struct SourceArtwork: View {
+    struct Place: Equatable {
+        var origin: CGPoint
+        var side: CGFloat
+        var corner: CGFloat
+        var visible: Bool
+        var badge: Bool
+        var depth: CGFloat = 0
+    }
+
+    var source: MusicController.Source
+    var place: Place
+    var onTap: () -> Void
+
+    var body: some View {
+        Artwork(image: source.artwork, side: place.side, corner: place.corner)
+            .saturation(place.badge && !source.isPlaying ? 0.15 : 1)
+            .overlay(RoundedRectangle(cornerRadius: place.corner, style: .continuous)
+                .strokeBorder(.white.opacity(place.badge ? 0.9 : 0), lineWidth: 1.25))
+            .scaleEffect(place.side == 44 && !source.isPlaying ? 0.9 : 1)
+            .animation(.spring(duration: 0.35, bounce: 0.35), value: source.isPlaying)
+            .contentShape(Rectangle().inset(by: place.badge ? -4 : 0))
+            .onTapGesture(perform: onTap)
+            .offset(x: place.origin.x, y: place.origin.y)
+            .opacity(place.visible ? 1 : 0)
+            .allowsHitTesting(place.visible && place.side != 20 || place.badge)
+            .zIndex(place.badge ? 2 - place.depth / 10 : 1)
+            .accessibilityElement()
+            .accessibilityHidden(!place.badge)
+            .accessibilityLabel("\(source.track.title), \(source.name). Buna geç")
+            .accessibilityAddTraits(.isButton)
     }
 }
 
@@ -539,6 +611,7 @@ private struct IconButton: View {
     var icon: String
     var label: String
     var size: CGFloat
+    var box: CGFloat?
     var action: () -> Void
     @State private var hovering = false
 
@@ -548,7 +621,7 @@ private struct IconButton: View {
                 .font(.system(size: size, weight: .semibold))
                 .foregroundStyle(.white.opacity(hovering ? 1 : 0.75))
                 .contentTransition(.symbolEffect(.replace))
-                .frame(width: size + 14, height: size + 14)
+                .frame(width: box ?? size + 14, height: box ?? size + 14)
                 .background(Circle().fill(.white.opacity(hovering ? 0.14 : 0)))
                 .contentShape(Circle())
         }
